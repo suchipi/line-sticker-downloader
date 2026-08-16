@@ -29,7 +29,7 @@ async function scrapeStickerUrls(context) {
   await page.goto(pageUrl);
   const stickerUrls = [];
 
-  const elementHandles = await page.$$('ul > li [style^="background-image"]');
+  const elementHandles = await page.$$('ul > li:has([style^="background-image"])');
   if (elementHandles.length === 0) {
     throw new Error("Could not find any stickers on the specified page");
   }
@@ -39,25 +39,26 @@ async function scrapeStickerUrls(context) {
   for (const elementHandle of elementHandles) {
     index++;
     context.spinner.text = `Scraping stickers (${index}/${total})...`;
-
-    await elementHandle.evaluate(node => node.click());
-    await sleep(animatedWaitDelay);
-    const canvasHandles = await page.$$("canvas[data-apng-src]");
-
+    const previewJson = JSON.parse(
+      await elementHandle.evaluate(el => el.getAttribute('data-preview') ?? '{}')
+    );
     let url;
-    if (canvasHandles.length === 2) {
-      // First canvas is the product image; skip it
-      url = await await page.evaluate(
-        (el) => el.getAttribute("data-apng-src"),
-        canvasHandles[1]
-      );
-    } else {
-      // Treat as non-animated sticker
-      url = await page.evaluate(
-        (el) => el.style.backgroundImage.replace(/^url\("|"\)/g, ""),
-        elementHandle
-      );
+    if (Object.keys(previewJson).length > 0) {
+      if(previewJson.type === "animation") {
+        url = previewJson.animationUrl
+      }
+      else {
+        url = previewJson.staticUrl
+      }
     }
+    else {
+      // fallback if data-preview is not set
+      url = await elementHandle.evaluate((el) => {
+        const image = el.querySelector('[style^="background-image"]');
+        return image?.style.backgroundImage?.replace(/^url\(["']?|["']?\)$/g, '');
+      });
+    }
+
     stickerUrls.push(url);
   }
 
